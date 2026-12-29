@@ -89,9 +89,8 @@ export class TourControls {
       const k = keyName(e);
       if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
         // 열린 창 안에서는 걷지 않고, 넘치는 안내판 안에서는 위아래 방향키로 글을 내린다
-        const at = e.target instanceof HTMLElement ? e.target : null;
-        if (k.startsWith('arrow') && at?.closest('dialog')) return;
-        const placard = at?.closest('.placard');
+        if (k.startsWith('arrow') && document.querySelector('dialog[open]')) return;
+        const placard = e.target instanceof HTMLElement && e.target.closest('.placard');
         if ((k === 'arrowup' || k === 'arrowdown') && placard && placard.scrollHeight > placard.clientHeight) return;
         this.keys.add(k);
         if (k.startsWith('arrow')) e.preventDefault();

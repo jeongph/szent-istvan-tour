@@ -616,8 +616,13 @@ body.touring .plan {
     top: 76px;
     width: max-content;
   }
+  /* 안내판의 제목을 가리지 않게 그 오른쪽에 둔다 */
   .hint {
     top: 120px;
+    left: 446px;
+    right: 22px;
+    width: auto;
+    transform: none;
   }
   .placard {
     max-height: calc(100vh - 150px);

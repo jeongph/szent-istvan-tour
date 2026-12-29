@@ -313,6 +313,8 @@ async function loadCredits() {
   }
   note.textContent = failed ? '목록을 모두 불러오지 못했어요. 인터넷 연결을 확인하고 창을 닫았다가 다시 열어 주세요.' : '';
   const list = $('#credits-list');
+  // 포커스한 링크가 지워지면 방향키로 창의 글을 내릴 수 없으므로 닫기 버튼으로 옮긴다
+  if (list.contains(document.activeElement)) $('#credits button').focus({ preventScroll: true });
   list.replaceChildren();
   for (const c of [...seen.values()].sort((a, b) => String(a.title).localeCompare(String(b.title)))) {
     const li = document.createElement('li');
