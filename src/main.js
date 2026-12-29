@@ -277,48 +277,51 @@ function setupTime() {
     });
   });
   $('#time-now').addEventListener('click', () => set(Math.round(budapestNowHours() * 4) / 4));
-  // 렌더 타깃에 담긴 환경맵은 GPU를 잃으면 사라진다. 처음 만들 때처럼 한낮의 빛으로 다시 만든다
+  // 렌더 타깃에 담긴 환경맵은 GPU를 잃으면 사라진다. 처음 만들 때와 같은 빛으로 다시 만든다
   canvas.addEventListener('webglcontextrestored', () => {
-    tod(12);
+    tod.reset();
     lights.bakeEnvironment();
     show(+input.value);
   });
   set(params.has('t') ? +params.get('t') : Math.round(budapestNowHours() * 4) / 4);
 }
 
-let creditsLoaded = false;
-async function openCredits() {
+let creditsLoad = null;
+function openCredits() {
   $('#credits').showModal();
-  if (!creditsLoaded) {
-    const note = $('#credits-note');
-    note.textContent = '목록을 불러오는 중이에요.';
-    creditsLoaded = true;
-    const seen = new Map();
-    for (const n of ['dome-mapper', 'artworks', 'materials', 'altar-modeler', 'reliquary-organ']) {
-      try {
-        const r = await fetch(`${REAL}credits/${n}.json`);
-        if (!r.ok) throw new Error(`${n}.json: ${r.status}`);
-        for (const c of await r.json()) {
-          const key = c.url || c.title;
-          if (!seen.has(key)) seen.set(key, { ...c, uses: new Set() });
-          if (c.usedFor) seen.get(key).uses.add(c.usedFor);
-        }
-      } catch (err) {
-        console.error(err);
-        creditsLoaded = false; // 창을 다시 열면 다시 불러온다
+  creditsLoad ??= loadCredits();
+}
+
+async function loadCredits() {
+  const note = $('#credits-note');
+  note.textContent = '목록을 불러오는 중이에요.';
+  const seen = new Map();
+  let failed = false;
+  for (const n of ['dome-mapper', 'artworks', 'materials', 'altar-modeler', 'reliquary-organ']) {
+    try {
+      const r = await fetch(`${REAL}credits/${n}.json`);
+      if (!r.ok) throw new Error(`${n}.json: ${r.status}`);
+      for (const c of await r.json()) {
+        const key = c.url || c.title;
+        if (!seen.has(key)) seen.set(key, { ...c, uses: new Set() });
+        if (c.usedFor) seen.get(key).uses.add(c.usedFor);
       }
-    }
-    note.textContent = creditsLoaded ? '' : '목록을 모두 불러오지 못했어요. 인터넷 연결을 확인하고 창을 닫았다가 다시 열어 주세요.';
-    const list = $('#credits-list');
-    list.replaceChildren();
-    for (const c of [...seen.values()].sort((a, b) => String(a.title).localeCompare(String(b.title)))) {
-      const li = document.createElement('li');
-      const a = Object.assign(document.createElement('a'), { href: c.url, target: '_blank', rel: 'noopener', textContent: String(c.title).replace(/^File:/, '') });
-      const who = Object.assign(document.createElement('span'), { className: 'who', textContent: ` ${c.author || '작자 미상'}, ${c.license}` });
-      li.append(a, who);
-      list.append(li);
+    } catch (err) {
+      console.error(err);
+      failed = true;
     }
   }
+  note.textContent = failed ? '목록을 모두 불러오지 못했어요. 인터넷 연결을 확인하고 창을 닫았다가 다시 열어 주세요.' : '';
+  const list = $('#credits-list');
+  list.replaceChildren();
+  for (const c of [...seen.values()].sort((a, b) => String(a.title).localeCompare(String(b.title)))) {
+    const li = document.createElement('li');
+    const a = Object.assign(document.createElement('a'), { href: c.url, target: '_blank', rel: 'noopener', textContent: String(c.title).replace(/^File:/, '') });
+    const who = Object.assign(document.createElement('span'), { className: 'who', textContent: ` ${c.author || '작자 미상'}, ${c.license}` });
+    li.append(a, who);
+    list.append(li);
+  }
+  if (failed) creditsLoad = null; // 창을 다시 열면 다시 불러온다
 }
 
 function enterTour() {
@@ -394,7 +397,8 @@ function setAuto(on) {
   clearTimeout(autoTimer);
   if (on) {
     if (current < 0) goStop(0);
-    else if (!controls.flight) scheduleAuto(2500);
+    else if (controls.flight) controls.flight.onDone ??= scheduleAuto;
+    else scheduleAuto(2500);
   }
 }
 

@@ -617,7 +617,7 @@ body.touring .plan {
     width: max-content;
   }
   .hint {
-    top: 126px;
+    top: 120px;
   }
   .placard {
     max-height: calc(100vh - 150px);

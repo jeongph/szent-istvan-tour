@@ -5,8 +5,8 @@ import { walkable, floorY, route, EYE } from './plan.js';
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-// 한글 입력 상태에서는 e.key가 'ㅈ'처럼 오므로, 알파벳이 아니면 글쇠 위치로 알파벳을 찾는다
-export const keyName = (e) => (/^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
+// 한글 입력 상태에서는 e.key가 'ㅈ'이나 'Process'로 오므로 글쇠 위치로 알파벳을 찾는다
+export const keyName = (e) => (/^Key[A-Z]$/.test(e.code) && /^(\p{Script=Hangul}|Process)$/u.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
 
 export class TourControls {
   constructor(camera, dom, { reducedMotion = false } = {}) {
@@ -88,9 +88,11 @@ export class TourControls {
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return;
       const k = keyName(e);
       if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
-        // 넘치는 안내판이나 창 안에서는 방향키로 글을 내린다
-        const box = e.target instanceof HTMLElement && e.target.closest('.placard, dialog');
-        if (k.startsWith('arrow') && box && box.scrollHeight > box.clientHeight) return;
+        // 열린 창 안에서는 걷지 않고, 넘치는 안내판 안에서는 위아래 방향키로 글을 내린다
+        const at = e.target instanceof HTMLElement ? e.target : null;
+        if (k.startsWith('arrow') && at?.closest('dialog')) return;
+        const placard = at?.closest('.placard');
+        if ((k === 'arrowup' || k === 'arrowdown') && placard && placard.scrollHeight > placard.clientHeight) return;
         this.keys.add(k);
         if (k.startsWith('arrow')) e.preventDefault();
       }

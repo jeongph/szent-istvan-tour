@@ -26,7 +26,6 @@ export function setupLighting(scene, renderer, A, { gain = 1 } = {}) {
   scene.add(sun, sun.target);
 
   // 금박 반사를 위한 실내 환경맵
-  let baked = null;
   const bakeEnvironment = () => {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const hide = [];
@@ -44,8 +43,6 @@ export function setupLighting(scene, renderer, A, { gain = 1 } = {}) {
     const b = pmrem.fromScene(scene, 0.02, 0.1, 200, opt);
     scene.environment = b.texture;
     a.dispose();
-    baked?.dispose();
-    baked = b;
     scene.environmentIntensity = 0.55;
     hide.forEach((o) => (o.visible = true));
     pmrem.dispose();
