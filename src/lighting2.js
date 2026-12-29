@@ -26,22 +26,30 @@ export function setupLighting(scene, renderer, A, { gain = 1 } = {}) {
   scene.add(sun, sun.target);
 
   // 금박 반사를 위한 실내 환경맵
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const hide = [];
-  scene.traverse((o) => {
-    if ((o.userData.noAO || o.isSprite || o.isPoints) && o.visible) {
-      o.visible = false;
-      hide.push(o);
-    }
-  });
-  const opt = { position: new THREE.Vector3(0, 8, 8), size: 256 };
-  const a = pmrem.fromScene(scene, 0.02, 0.1, 200, opt);
-  scene.environment = a.texture;
-  const b = pmrem.fromScene(scene, 0.02, 0.1, 200, opt);
-  scene.environment = b.texture;
-  a.dispose();
-  scene.environmentIntensity = 0.55;
-  hide.forEach((o) => (o.visible = true));
-  pmrem.dispose();
-  return { lights: L, hemi, sun };
+  let baked = null;
+  const bakeEnvironment = () => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const hide = [];
+    scene.traverse((o) => {
+      if ((o.userData.noAO || o.isSprite || o.isPoints) && o.visible) {
+        o.visible = false;
+        hide.push(o);
+      }
+    });
+    const opt = { position: new THREE.Vector3(0, 8, 8), size: 256 };
+    scene.environment = null;
+    scene.environmentIntensity = 1;
+    const a = pmrem.fromScene(scene, 0.02, 0.1, 200, opt);
+    scene.environment = a.texture;
+    const b = pmrem.fromScene(scene, 0.02, 0.1, 200, opt);
+    scene.environment = b.texture;
+    a.dispose();
+    baked?.dispose();
+    baked = b;
+    scene.environmentIntensity = 0.55;
+    hide.forEach((o) => (o.visible = true));
+    pmrem.dispose();
+  };
+  bakeEnvironment();
+  return { lights: L, hemi, sun, bakeEnvironment };
 }
