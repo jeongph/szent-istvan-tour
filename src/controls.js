@@ -5,6 +5,9 @@ import { walkable, floorY, route, EYE } from './plan.js';
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+// 한글 입력 상태에서는 e.key가 'ㅈ'이나 'Process'로 오므로 글쇠 위치로 알파벳을 찾는다
+export const keyName = (e) => (/^Key[A-Z]$/.test(e.code) && /^(\p{Script=Hangul}|Process)$/u.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
+
 export class TourControls {
   constructor(camera, dom, { reducedMotion = false } = {}) {
     this.cam = camera;
@@ -31,8 +34,10 @@ export class TourControls {
     const d = this.dom;
     d.addEventListener('pointerdown', (e) => {
       if (!this.enabled || e.button > 0) return;
+      // 끄는 동안 닿은 다른 손가락은 무시한다. 손가락 사이의 거리만큼 시야가 튄다
+      if (this._drag && !e.isPrimary) return;
       d.setPointerCapture(e.pointerId);
-      this._drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0 };
+      this._drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0 };
       d.classList.add('dragging');
     });
     d.addEventListener('pointermove', (e) => {
@@ -42,6 +47,7 @@ export class TourControls {
         this.onHover?.(e.clientX, e.clientY);
         return;
       }
+      if (e.pointerId !== g.id) return;
       const dx = e.clientX - g.x, dy = e.clientY - g.y;
       g.x = e.clientX;
       g.y = e.clientY;
@@ -57,13 +63,14 @@ export class TourControls {
     });
     const end = (e) => {
       const g = this._drag;
-      if (!g) return;
+      if (e.pointerId !== g?.id) return;
       this._drag = null;
       d.classList.remove('dragging');
       if (g.moved <= 6 && performance.now() - g.t < 500) this.onClick?.(e.clientX, e.clientY);
     };
     d.addEventListener('pointerup', end);
-    d.addEventListener('pointercancel', () => {
+    d.addEventListener('pointercancel', (e) => {
+      if (e.pointerId !== this._drag?.id) return;
       this._drag = null;
       d.classList.remove('dragging');
     });
@@ -79,14 +86,17 @@ export class TourControls {
     window.addEventListener('keydown', (e) => {
       if (!this.enabled || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return;
-      const k = e.key.toLowerCase();
+      const k = keyName(e);
       if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
-        if (k.startsWith('arrow') && e.target instanceof HTMLElement && e.target.closest('button')) return;
+        // 열린 창 안에서는 걷지 않고, 넘치는 안내판 안에서는 위아래 방향키로 글을 내린다
+        if (k.startsWith('arrow') && document.querySelector('dialog[open]')) return;
+        const placard = e.target instanceof HTMLElement && e.target.closest('.placard');
+        if ((k === 'arrowup' || k === 'arrowdown') && placard && placard.scrollHeight > placard.clientHeight) return;
         this.keys.add(k);
         if (k.startsWith('arrow')) e.preventDefault();
       }
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => this.keys.delete(keyName(e)));
     window.addEventListener('blur', () => this.keys.clear());
   }
 
@@ -130,10 +140,13 @@ export class TourControls {
     this.vel.set(0, 0);
   }
 
+  // 가던 길을 멈춘다. 자동 안내가 이어지도록 도착한 것과 같이 알린다.
   cancelFlight() {
-    if (!this.flight) return;
+    const f = this.flight;
+    if (!f) return;
     this.flight = null;
     this.elevated = Math.abs(this.pos.y - (floorY(this.pos.x, this.pos.z) + EYE)) > 0.4;
+    f.onDone?.();
   }
 
   descend() {

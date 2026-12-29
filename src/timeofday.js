@@ -87,9 +87,13 @@ export function createTimeOfDay(refs) {
     env: scene.environmentIntensity,
     exposure: refs.renderer.toneMappingExposure,
     glass: (M.glassMats || []).map((m) => ({ m, c: m.color.clone() })),
+    hemiColor: lights.hemi.color.clone(),
+    sunColor: lights.sun.color.clone(),
+    sunPosition: lights.sun.position.clone(),
+    dome: ['gain', 'night', 'tint'].map((k) => M.crossing?.uniforms?.[k]).filter(Boolean).map((u) => ({ u, v: u.value.clone?.() ?? u.value })),
   };
   const warm = C('#ffcf96');
-  return function apply(hour) {
+  const apply = (hour) => {
     const sp = sunPosition(hour);
     const st = skyState(sp.el);
     const night = 1 - st.day;
@@ -122,4 +126,19 @@ export function createTimeOfDay(refs) {
     atmo?.setSun?.(sp.toSun, st.day * smooth(0.02, 0.12, st.s), st.sunCol);
     return { ...sp, ...st };
   };
+  // 시간대를 입히기 전의 빛으로 되돌린다. 환경맵은 이 빛으로 만든다
+  apply.reset = () => {
+    lights.hemi.intensity = base.hemi;
+    lights.hemi.color.copy(base.hemiColor);
+    lights.sun.intensity = base.sun;
+    lights.sun.color.copy(base.sunColor);
+    lights.sun.position.copy(base.sunPosition);
+    for (const p of base.points) {
+      p.l.intensity = p.i;
+      p.l.color.copy(p.c);
+    }
+    for (const g of base.glass) g.m.color.copy(g.c);
+    for (const { u, v } of base.dome) u.value = v.clone?.() ?? v;
+  };
+  return apply;
 }

@@ -13,7 +13,7 @@ import { setupLighting } from './lighting2.js';
 import { placeRealModules, loadStatueMaker } from './realModules.js';
 import { buildAtmosphere } from './atmosphere.js';
 import { createTimeOfDay, budapestNowHours, formatHours, phaseLabel } from './timeofday.js';
-import { TourControls } from './controls.js';
+import { TourControls, keyName } from './controls.js';
 import { Minimap } from './minimap.js';
 import { OrganAmbience } from './audio.js';
 import { STOPS, ROMAN } from './stops.js';
@@ -28,9 +28,22 @@ const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const params = new URLSearchParams(location.search);
 const LIGHT = +(params.get('light') ?? 1);
 
+const status = $('#status');
+function showLoadError(err) {
+  console.error(err);
+  $('#enter').hidden = true;
+  status.textContent = '장면을 불러오지 못했어요. WebGL을 켠 최신 브라우저에서 다시 열어 주세요.';
+}
+
 /* ------------------------------ 렌더러 ------------------------------ */
 const canvas = $('#scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  showLoadError(err);
+  throw err;
+}
 let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -43,7 +56,6 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 400);
 camera.rotation.order = 'YXZ';
 
-const status = $('#status');
 const step = async (label) => {
   status.textContent = label;
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -226,14 +238,17 @@ function setupUI() {
     h.hidden ? showHint() : hideHint();
   });
   $('#btn-credits').addEventListener('click', openCredits);
+  // iPhone처럼 전체 화면을 지원하지 않는 브라우저에서는 눌러도 되는 일이 없다
+  $('#btn-full').hidden = !document.documentElement.requestFullscreen;
   $('#btn-full').addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen?.();
+    else document.documentElement.requestFullscreen();
   });
   window.addEventListener('keydown', (e) => {
     if (!document.body.classList.contains('touring') || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'n' || e.key === 'N') goStop((current + 1) % STOPS.length);
-    else if (e.key === 'p' || e.key === 'P') goStop((current - 1 + STOPS.length) % STOPS.length);
+    const k = keyName(e);
+    if (k === 'n') goStop((current + 1) % STOPS.length);
+    else if (k === 'p') goStop((current - 1 + STOPS.length) % STOPS.length);
     else if (/^[1-8]$/.test(e.key)) goStop(+e.key - 1);
     else if (e.key === 'Escape') hideHint();
   });
@@ -262,36 +277,53 @@ function setupTime() {
     });
   });
   $('#time-now').addEventListener('click', () => set(Math.round(budapestNowHours() * 4) / 4));
+  // 렌더 타깃에 담긴 환경맵은 GPU를 잃으면 사라진다. 처음 만들 때와 같은 빛으로 다시 만든다
+  canvas.addEventListener('webglcontextrestored', () => {
+    tod.reset();
+    lights.bakeEnvironment();
+    show(+input.value);
+  });
   set(params.has('t') ? +params.get('t') : Math.round(budapestNowHours() * 4) / 4);
 }
 
-let creditsLoaded = false;
-async function openCredits() {
-  const dlg = $('#credits');
-  if (!creditsLoaded) {
-    creditsLoaded = true;
-    const seen = new Map();
-    for (const n of ['dome-mapper', 'artworks', 'materials', 'altar-modeler', 'reliquary-organ']) {
-      try {
-        const r = await fetch(`${REAL}credits/${n}.json`);
-        if (!r.ok) continue;
-        for (const c of await r.json()) {
-          const key = c.url || c.title;
-          if (!seen.has(key)) seen.set(key, { ...c, uses: new Set() });
-          if (c.usedFor) seen.get(key).uses.add(c.usedFor);
-        }
-      } catch {}
-    }
-    const list = $('#credits-list');
-    for (const c of [...seen.values()].sort((a, b) => String(a.title).localeCompare(String(b.title)))) {
-      const li = document.createElement('li');
-      const a = Object.assign(document.createElement('a'), { href: c.url, target: '_blank', rel: 'noopener', textContent: String(c.title).replace(/^File:/, '') });
-      const who = Object.assign(document.createElement('span'), { className: 'who', textContent: ` ${c.author || '작자 미상'}, ${c.license}` });
-      li.append(a, who);
-      list.append(li);
+let creditsLoad = null;
+function openCredits() {
+  $('#credits').showModal();
+  creditsLoad ??= loadCredits();
+}
+
+async function loadCredits() {
+  const note = $('#credits-note');
+  note.textContent = '목록을 불러오는 중이에요.';
+  const seen = new Map();
+  let failed = false;
+  for (const n of ['dome-mapper', 'artworks', 'materials', 'altar-modeler', 'reliquary-organ']) {
+    try {
+      const r = await fetch(`${REAL}credits/${n}.json`);
+      if (!r.ok) throw new Error(`${n}.json: ${r.status}`);
+      for (const c of await r.json()) {
+        const key = c.url || c.title;
+        if (!seen.has(key)) seen.set(key, { ...c, uses: new Set() });
+        if (c.usedFor) seen.get(key).uses.add(c.usedFor);
+      }
+    } catch (err) {
+      console.error(err);
+      failed = true;
     }
   }
-  dlg.showModal();
+  note.textContent = failed ? '목록을 모두 불러오지 못했어요. 인터넷 연결을 확인하고 창을 닫았다가 다시 열어 주세요.' : '';
+  const list = $('#credits-list');
+  // 포커스한 링크가 지워지면 방향키로 창의 글을 내릴 수 없으므로 닫기 버튼으로 옮긴다
+  if (list.contains(document.activeElement)) $('#credits button').focus({ preventScroll: true });
+  list.replaceChildren();
+  for (const c of [...seen.values()].sort((a, b) => String(a.title).localeCompare(String(b.title)))) {
+    const li = document.createElement('li');
+    const a = Object.assign(document.createElement('a'), { href: c.url, target: '_blank', rel: 'noopener', textContent: String(c.title).replace(/^File:/, '') });
+    const who = Object.assign(document.createElement('span'), { className: 'who', textContent: ` ${c.author || '작자 미상'}, ${c.license}` });
+    li.append(a, who);
+    list.append(li);
+  }
+  if (failed) creditsLoad = null; // 창을 다시 열면 다시 불러온다
 }
 
 function enterTour() {
@@ -321,7 +353,7 @@ function pickFloor(x, y) {
 }
 
 function walkTo(x, z) {
-  controls.flyTo(new THREE.Vector3(x, floorY(x, z) + EYE, z), null);
+  controls.flyTo(new THREE.Vector3(x, floorY(x, z) + EYE, z), null, { onDone: scheduleAuto });
 }
 
 function goStop(i, { instant = false } = {}) {
@@ -367,7 +399,8 @@ function setAuto(on) {
   clearTimeout(autoTimer);
   if (on) {
     if (current < 0) goStop(0);
-    else if (!controls.flight) scheduleAuto(2500);
+    else if (controls.flight) controls.flight.onDone ??= scheduleAuto;
+    else scheduleAuto(2500);
   }
 }
 
@@ -474,7 +507,4 @@ function frame(time) {
 
 window.__tour = { goStop, get controls() { return controls; }, scene, camera, renderer };
 
-init().catch((err) => {
-  console.error(err);
-  status.textContent = '장면을 불러오지 못했어요. WebGL을 켠 최신 브라우저에서 다시 열어 주세요.';
-});
+init().catch(showLoadError);
